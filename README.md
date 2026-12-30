@@ -1,82 +1,35 @@
 # RentMate Contribution
 
-개인 간 중고 물품 대여 웹 서비스에서 **Firestore 기반 데이터 처리와 실시간 채팅, 이미지 저장, 거래·리뷰 흐름**을 담당했습니다. 화면과 데이터 접근 로직을 Service 모듈·Custom Hook으로 나누어 연결했습니다.
+개인 간 중고 물품 대여 서비스에서 **물품 등록, 실시간 채팅, 거래와 후기 처리**를 맡았습니다. React와 TypeScript로 화면을 만들고 Firestore에 거래 기록을, Firebase Storage에 사진을 저장했습니다.
 
-| 항목 | 내용 |
-|---|---|
-| 기간 | 2025.03 ~ 2025.06 |
-| 담당 | 비즈니스 기능 기획, 물품·거래·리뷰 데이터 처리, 실시간 채팅, 이미지 업로드, 지도 위치 선택, 로그인 상태 관리 |
-| 구조 | React·TypeScript에서 Firestore·Firebase Storage를 직접 사용하는 구성 |
-| 공개 범위 | 팀 프로젝트의 개인 기여 코드 발췌. 일부 공통 모듈·타입·앱 진입점이 제외되어 전체 앱을 독립 실행하는 구성은 아닙니다. |
+2025.03–2025.06 · 종합설계 3인 팀 · 개인 기여 코드 발췌
 
-## 서비스 화면
+[기능 시연](https://gwakry.github.io/#rentmate) · [개인 기여 상세](docs/contribution.md) · [데이터 흐름](docs/architecture.md) · [프로토타입 구현 범위](docs/scope-and-security.md)
 
-<table>
-  <tr>
-    <td align="center">
-      <b>메인 화면</b><br />
-      <img src="./docs/images/rentmate-home.png" width="400" />
-    </td>
-    <td align="center">
-      <b>물품 목록</b><br />
-      <img src="./docs/images/rentmate-item-list.png" width="400" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>물품 상세</b><br />
-      <img src="./docs/images/rentmate-item-detail.png" width="400" />
-    </td>
-    <td align="center">
-      <b>실시간 채팅</b><br />
-      <img src="./docs/images/rentmate-realtime-chat.png" width="400" />
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="./docs/images/rentmate-item-detail.png" alt="물품 상세 화면" width="48%">
+  <img src="./docs/images/rentmate-realtime-chat.png" alt="물품별 실시간 채팅" width="48%">
+</p>
 
-## 핵심 기여
+[메인 화면](docs/images/rentmate-home.png) · [물품 목록](docs/images/rentmate-item-list.png)
 
-- **데이터와 거래 흐름:** 물품 존재·`available` 상태를 검사하고 `itemId·buyerId·sellerId`로 구매 데이터를 연결했습니다. 구매는 생성 시 `completed`로 저장하는 프로토타입이며, 상태 변경 함수에서 완료·취소에 따라 물품 상태를 갱신합니다. 일반 구매 리뷰는 `itemId + buyerId + completed` 조건으로 작성 가능 여부를 확인합니다.
-- **실시간 채팅:** `onSnapshot`으로 대화방·메시지를 구독하고 최근 메시지와 읽음 상태를 갱신했습니다. 컴포넌트 언마운트 시 리스너를 해제했습니다.
-- **물품과 이미지 연결:** 물품 문서를 먼저 생성하고 반환된 `itemId`로 이미지 저장 경로를 구성했습니다. 파일별 크기·MIME Type 검사 후 업로드·URL 조회를 병렬로 실행하고, `Promise.all()`이 성공하면 URL 배열을 `items.images`에 반영했습니다.
-- **프로필 복합 조회:** 물품·리뷰·구매 내역을 `Promise.allSettled()`로 조회해 일부 실패 시에도 성공한 결과를 표시했습니다.
+## 사진 등록과 프로필 조회의 실패 처리를 다르게 한 이유
 
-Kakao Maps로 선택한 위치를 물품 데이터와 연계하고, Context API와 `useReducer`로 로그인 상태를 관리했습니다.
+**물품 사진은 모두 준비된 뒤에 연결했습니다.** [물품 문서](src/services/firestoreItemService.ts#L250-L278)를 먼저 만들어 저장 경로에 쓸 ID를 얻습니다. 파일 크기와 형식을 검사하고 [업로드와 URL 조회](src/services/firebaseStorageService.ts#L6-L42)를 병렬로 실행합니다. `Promise.all`이 성공해야 사진 목록을 한 번에 갱신합니다. 도중에 실패하면 처음 만든 문서와 업로드에 성공한 파일은 남을 수 있습니다.
 
-## 대표 문제 해결
+**프로필은 일부 조회가 실패해도 나머지 목록을 표시했습니다.** [물품·후기·구매 내역](src/pages/Profile.tsx#L115-L197)은 서로 독립적이어서 `Promise.allSettled`로 결과를 나눠 처리했습니다. 각 요청에서 오류가 나면 빈 배열을 반환하기 때문에 화면에서는 조회 실패와 내역이 없는 경우를 구별하기 어렵습니다.
 
-| 문제 | 조치 | 구현 결과 |
-|---|---|---|
-| 일부 Firestore 복합 조회의 인덱스 오류 | 서버 `orderBy`를 제거하고 조회 결과를 클라이언트에서 정렬 | 대화방·리뷰·물품 목록의 조회 흐름 유지 |
-| 메시지와 최근 대화 내용의 화면 동기화 | `onSnapshot` 구독과 `lastMessage` 갱신 | Firestore 변경을 기준으로 채팅 UI 갱신 |
-| 프로필 조회 하나의 실패가 전체 화면에 영향 | 독립 요청을 `Promise.allSettled()`로 처리 | 성공한 데이터는 계속 표시 |
+## 거래와 후기
 
-클라이언트 정렬은 당시 조회 오류를 피하기 위한 대응이며, 복합 인덱스 최적화나 대규모 조회 성능 개선으로 설명하지 않습니다.
+- [구매 처리](src/services/firestorePurchaseService.ts#L78-L114)는 물품의 대여 가능 여부를 확인하고 구매 문서를 `completed`로 저장한 뒤 물품을 대여 불가로 변경합니다. 이 상태는 프로토타입의 거래 기록이며 실제 결제 승인과 정산은 포함하지 않습니다.
+- [일반 구매 후기](src/services/firestorePurchaseService.ts#L267-L291)는 물품 ID와 구매자 ID가 일치하는 완료 건이 있어야 작성할 수 있습니다. [기존 후기 조회](src/services/firestorePurchaseService.ts#L174-L189)로 [작성 버튼](src/pages/Profile.tsx#L483-L500)을 제어하지만 [저장 함수](src/services/firestoreReviewService.ts#L40-L98)에서는 중복 작성을 별도로 검사하지 않습니다.
 
-## 핵심 코드
+**거래 상태가 어긋날 수 있는 경우**
 
-| 확인할 구현 | 파일 |
-|---|---|
-| 물품 등록 상태·제출 로직 | [useCreateListing.ts](src/hooks/useCreateListing.ts) |
-| Firestore 물품 데이터 처리 | [firestoreItemService.ts](src/services/firestoreItemService.ts) |
-| 다중 이미지 검증·병렬 업로드 | [firebaseStorageService.ts](src/services/firebaseStorageService.ts) |
-| 채팅 데이터 / 메시지 구독·리스너 해제 | [firestoreMessageService.ts](src/services/firestoreMessageService.ts) / [ChatRoom.tsx](src/components/chat/ChatRoom.tsx) |
-| 구매 상태·물품 상태 연계 | [firestorePurchaseService.ts](src/services/firestorePurchaseService.ts) |
-| 리뷰 저장·평점 처리 | [firestoreReviewService.ts](src/services/firestoreReviewService.ts) |
-| 복합 데이터 병렬 조회 | [Profile.tsx](src/pages/Profile.tsx) |
+조회와 두 번의 쓰기를 하나의 트랜잭션으로 묶지 않았습니다. 두 요청이 모두 대여 가능한 상태를 읽으면 같은 물품에 구매 기록이 두 건 생길 수 있습니다. 또한 구매 문서를 만든 뒤 물품 상태 변경만 실패하면 구매 기록이 있어도 물품은 대여 가능으로 남습니다.
 
-## 사용 기술
+## 채팅과 공개 범위
 
-- **화면:** React · TypeScript · Vite · Tailwind CSS · Shadcn/UI
-- **데이터:** Firebase Firestore · Firebase Storage
-- **상태·입력:** Context API · Custom Hooks · React Hook Form · Zod
-- **외부 API:** Kakao Maps JavaScript API
+[채팅방](src/components/chat/ChatRoom.tsx#L28-L66)에서 `onSnapshot`으로 새 메시지를 받고 채팅방을 나갈 때 구독을 해제합니다. [대화방 목록](src/services/firestoreMessageService.ts#L103-L198)은 복합 인덱스 오류를 피하려고 조회 후 브라우저에서 최근 메시지 순으로 정렬했습니다.
 
-## 상세 문서와 구현 범위
-
-- [개인 기여 상세와 문제 해결](docs/contribution.md)
-- [시스템 구조와 데이터 흐름](docs/architecture.md)
-- [프로토타입 한계와 보안 범위](docs/scope-and-security.md)
-- [환경변수 이름](.env.example)
-
-결제는 거래 흐름을 표현하는 **상태 관리**이며 실제 PG 승인·자금 정산은 포함하지 않습니다. 로그인은 프로토타입용 사용자 식별 토큰 기반으로, 클라이언트의 로그인·소유자 확인은 서버 측 권한 통제를 대신하지 않습니다. 전체 공개 범위는 위 문서에서 확인할 수 있습니다.
+이 저장소에는 공통 모듈 일부와 앱 진입점이 없어 전체 웹 앱을 단독 실행할 수 없습니다. 클라이언트에서 확인하는 로그인 상태와 소유자 정보만으로는 서버의 접근 권한을 보장할 수 없습니다.
